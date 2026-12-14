@@ -93,6 +93,8 @@ a{color:var(--acc)}
 <details><summary>Or paste the data</summary><textarea id="paste" placeholder="2026-12-05 08:00,1.2&#10;2026-12-05 09:00,2.9"></textarea><div class="row"><button class="ghost" id="usePaste">Use pasted data</button></div></details>
 <div class="row">
 <div><label for="stamp">The time in each row marks</label><select id="stamp"><option value="start">the start of the period</option><option value="end">the end of the period</option></select></div>
+<div><label for="dstart">Start date (optional)</label><input id="dstart" type="date"></div>
+<div><label for="dend">End date (optional)</label><input id="dend" type="date"></div>
 <div style="align-self:end"><button class="ghost" id="example">Try an example (made-up numbers)</button></div>
 </div>
 <div id="dataInfo" class="note">No data loaded.</div>
@@ -1345,9 +1347,17 @@ function drawHour(R,cfg,d){
 function loadText(t){
   const p=parseCSV(t);
   if(p.error){S.data=null;$('dataInfo').innerHTML='<div class="err">'+p.error+'</div>';recompute();return}
-  S.data=aggregate(p); S.ref=null; $('refInfo').textContent='';
+  const total=p.rows.length, ds=$('dstart').value, de=$('dend').value;
+  if(ds||de){
+    const lo=ds?Date.UTC(+ds.slice(0,4),+ds.slice(5,7)-1,+ds.slice(8,10)):-Infinity;
+    const hi=de?Date.UTC(+de.slice(0,4),+de.slice(5,7)-1,+de.slice(8,10))+86400000:Infinity;
+    const loM=ds?Date.UTC(+ds.slice(0,4),+ds.slice(5,7)-1,1):-Infinity;
+    p.rows=p.rows.filter(r=>p.kind==='monthly'?(r.ms>=loM&&r.ms<hi):(r.ms>=lo&&r.ms<hi));
+    if(!p.rows.length){S.data=null;$('dataInfo').innerHTML='<div class="err">No rows fall between the start and end dates. The file has '+total+' rows.</div>';recompute();return}
+  }
+  S.data=aggregate(p); S.data.total=total; S.ref=null; $('refInfo').textContent='';
   const D=S.data;
-  $('dataInfo').innerHTML=`Read ${D.n} rows as <b>${D.kind}</b> data, from ${D.first} to ${D.last}. Each number is taken as kWh for its period.`+(D.bad?` ${D.bad} line(s) could not be read and were skipped.`:'');
+  $('dataInfo').innerHTML=`Read ${D.n} rows as <b>${D.kind}</b> data, from ${D.first} to ${D.last}. Each number is taken as kWh for its period.`+(D.total!==D.n?` Dates keep ${D.n} of ${D.total} rows.`:'')+(D.bad?` ${D.bad} line(s) could not be read and were skipped.`:'');
   recompute();
 }
 function readFile(f,cb){const r=new FileReader(); r.onload=()=>cb(String(r.result)); r.readAsText(f)}
@@ -1368,7 +1378,7 @@ $('useRef').onclick=()=>useRef($('refText').value);
 $('refFile').onchange=e=>{if(e.target.files[0])readFile(e.target.files[0],t=>{$('refText').value=t.length>200000?'(file loaded)':t;useRef(t)})};
 $('copyUrl').onclick=async()=>{try{await navigator.clipboard.writeText($('refLink').dataset.u||'');$('refInfo').textContent='Address copied.'}catch(e){$('refInfo').textContent='Copy was refused. Select the address above and copy it.'}};
 $('copyRep').onclick=async()=>{try{await navigator.clipboard.writeText($('repText').value);$('copyMsg').textContent='Copied.'}catch(e){$('copyMsg').textContent='Copy was refused. Open "Show the report text" and copy from there.'}};
-['lat','lon','cap','tz','pr','pf','tc','td','tm','th','manual','name'].forEach(id=>$(id).addEventListener('input',()=>{if(id==='lat'||id==='lon'||id==='tz'){S.ref=null;$('refInfo').textContent=''} if(S.data&&(id==='tz'))loadText(lastText); recompute()}));
+['dstart','dend','lat','lon','cap','tz','pr','pf','tc','td','tm','th','manual','name'].forEach(id=>$(id).addEventListener('input',()=>{if(id==='lat'||id==='lon'||id==='tz'){S.ref=null;$('refInfo').textContent=''} if(lastText&&(id==='tz'||id==='dstart'||id==='dend'))loadText(lastText); else recompute()}));
 $('stamp').onchange=()=>{if(lastText)loadText(lastText)};
 let lastText=''; const _lt=loadText; loadText=function(t){lastText=t;_lt(t)};
 
