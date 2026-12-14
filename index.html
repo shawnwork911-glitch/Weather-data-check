@@ -88,11 +88,12 @@ a{color:var(--acc)}
 
 <section class="card" id="s2">
 <h2>2. Generation data</h2>
-<p class="sub">A CSV with the time in the first column and kWh for that period in the second. The page works out whether it is hourly, daily or monthly. Finer than hourly is added up to hours.</p>
-<div class="drop" id="drop">Drop a CSV here, or <label for="file" style="display:inline;color:var(--acc);cursor:pointer;text-decoration:underline">choose a file</label><input id="file" type="file" accept=".csv,.txt,text/csv" class="hide"></div>
+<p class="sub">An Excel (.xlsx) or CSV file. The page finds the time column and the yield column from the headers (such as <i>datetime_start_local</i> and <i>value</i>), or uses column A for the time and column D for the yield when there are four or more columns. It reads the unit from the file, works out whether the data is hourly, daily or monthly, and adds finer data up to hours.</p>
+<div class="drop" id="drop">Drop an Excel or CSV file here, or <label for="file" style="display:inline;color:var(--acc);cursor:pointer;text-decoration:underline">choose a file</label><input id="file" type="file" accept=".xlsx,.xls,.csv,.txt,text/csv" class="hide"></div>
 <details><summary>Or paste the data</summary><textarea id="paste" placeholder="2026-12-05 08:00,1.2&#10;2026-12-05 09:00,2.9"></textarea><div class="row"><button class="ghost" id="usePaste">Use pasted data</button></div></details>
 <div class="row">
 <div><label for="stamp">The time in each row marks</label><select id="stamp"><option value="start">the start of the period</option><option value="end">the end of the period</option></select></div>
+<div><label for="unit">Unit of the yield column</label><select id="unit"><option value="auto">Read from the file</option><option value="1">kWh</option><option value="1000">MWh</option><option value="0.001">Wh</option></select></div>
 <div><label for="dstart">Start date (optional)</label><input id="dstart" type="date"></div>
 <div><label for="dend">End date (optional)</label><input id="dend" type="date"></div>
 <div style="align-self:end"><button class="ghost" id="example">Try an example (made-up numbers)</button></div>
@@ -1343,8 +1344,81 @@ function drawHour(R,cfg,d){
   S.charts.H=new Chart($('cH'),{type:'line',data:{labels:Array.from({length:24},(_,h)=>pad(h)+':00'),datasets:[{label:'Actual kWh',data:r.act,borderColor:acc,backgroundColor:acc+'33',fill:true,tension:.25,pointRadius:2},{label:'Expected from weather reference',data:r.ref,borderColor:'#d98e04',borderWidth:2,borderDash:[6,3],pointRadius:0,tension:.25}]},options:{maintainAspectRatio:false,scales:{y:{title:{display:true,text:'kWh in the hour'}},x:{ticks:{maxTicksLimit:12}}}},plugins:[sunPlugin]});
 }
 
+
+/* ---------- Excel / CSV table reading ---------- */
+let lastRaw=null, detNote='', sheetNote='';
+function loadSheetJS(){
+  if(window.XLSX)return Promise.resolve();
+  return new Promise((res,rej)=>{const sc=document.createElement('script'); sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; sc.onload=res; sc.onerror=()=>rej(new Error('Could not load the Excel reader')); document.head.appendChild(sc)});
+}
+function colName(i){return String.fromCharCode(65+i)}
+function cellToTime(v){
+  if(v==null||v==='')return '';
+  if(v instanceof Date){return v.toISOString().slice(0,19).replace('T',' ')}
+  if(typeof v==='number'&&v>20000&&v<80000){const ms=Math.round((v-25569)*864e5); return new Date(ms).toISOString().slice(0,16).replace('T',' ')}
+  return String(v).trim();
+}
+function detectTable(rows){
+  rows=rows.filter(r=>r&&r.some(c=>c!=null&&String(c).trim()!==''));
+  if(!rows.length)return null;
+  const first=rows[0].map(c=>String(c==null?'':c).trim().toLowerCase());
+  const hasHeader=first.some(c=>c&&isNaN(Number(c))&&isNaN(parseTime(c,0)));
+  const hdr=hasHeader?first:[], body=hasHeader?rows.slice(1):rows, ncol=Math.max(...rows.map(r=>r.length));
+  const find=(...res)=>{for(const re of res){const i=hdr.findIndex(h=>re.test(h)); if(i>=0)return i} return -1};
+  let tc=find(/datetime_start_local/,/start.*local|local.*start/,/local.*(date|time)/,/(date|time).*local/,/datetime|timestamp|date.?time/,/^date$|^time$/,/date|time/);
+  if(tc>=0&&/utc/.test(hdr[tc])){const alt=find(/datetime_start_local/,/local/); if(alt>=0)tc=alt}
+  let vc=find(/^value$/,/kwh|mwh|yield|energy|generation|production|output|pv/);
+  let how='by header';
+  if(tc<0){tc=0;how='column A'}
+  if(vc<0||vc===tc){vc=ncol>=4?3:1;how=how==='by header'?'by header (yield: column '+colName(vc)+')':how+', yield column '+colName(vc)}
+  const uc=find(/unit/);
+  return{body,tc,vc,uc,how,hdr,ncol};
+}
+function loadTable(rows){
+  lastRaw=rows;
+  const d=detectTable(rows);
+  if(!d){S.data=null;$('dataInfo').innerHTML='<div class="err">The file is empty.</div>';recompute();return}
+  const sel=$('unit').value; let factor=1, unitTxt='kWh (assumed)';
+  const unitCell=d.uc>=0?String((d.body.find(r=>r[d.uc]!=null&&r[d.uc]!=='')||[])[d.uc]||'').trim():'';
+  const hdrName=d.hdr[d.vc]||'';
+  const unitSrc=unitCell||hdrName;
+  if(sel!=='auto'){factor=+sel; unitTxt=({'1':'kWh','1000':'MWh','0.001':'Wh'})[sel]+' (chosen)'}
+  else if(/mwh/i.test(unitSrc)){factor=1000;unitTxt='MWh, converted to kWh'}
+  else if(/gwh/i.test(unitSrc)){factor=1e6;unitTxt='GWh, converted to kWh'}
+  else if(/\bwh\b/i.test(unitSrc)&&!/kwh|mwh/i.test(unitSrc)){factor=0.001;unitTxt='Wh, converted to kWh'}
+  else if(/kwh/i.test(unitSrc)){unitTxt='kWh'}
+  let tzOff=null; const lines=[];
+  for(const r of d.body){
+    const t=cellToTime(r[d.tc]), v=r[d.vc]; if(!t||v==null||v==='')continue;
+    const m=t.match(/(Z|[+-]\d{2}:?\d{2})$/); if(m&&tzOff==null&&m[1]!=='Z'){const x=m[1].replace(':','');tzOff=(x[0]==='-'?-1:1)*(+x.slice(1,3)+ +x.slice(3,5)/60)}
+    const n=parseFloat(String(v).replace(/,/g,'')); if(isNaN(n))continue;
+    lines.push(t+','+(n*factor));
+  }
+  if(tzOff!=null&&$('tz').value!==String(tzOff)){$('tz').value=String(tzOff)}
+  detNote=`Time: column ${colName(d.tc)}${d.hdr[d.tc]?' ('+d.hdr[d.tc]+')':''}. Yield: column ${colName(d.vc)}${d.hdr[d.vc]?' ('+d.hdr[d.vc]+')':''}. Unit: ${unitTxt}.`+(tzOff!=null?` Time zone read from the timestamps: UTC${tzOff>=0?'+':''}${tzOff}.`:'')+sheetNote;
+  loadText(lines.join('\n'),true);
+}
+function csvToRows(text){
+  const ls=text.replace(/\r/g,'').split('\n').filter(l=>l.trim()); if(!ls.length)return[];
+  const dl=ls[0].includes('\t')?'\t':(ls[0].split(';').length>ls[0].split(',').length?';':',');
+  return ls.map(l=>l.split(dl).map(c=>c.trim().replace(/^"|"$/g,'')));
+}
+async function handleFile(f){
+  S.example=false;$('exBanner').classList.add('hide');
+  try{
+    if(/\.xlsx?$/i.test(f.name)){
+      await loadSheetJS();
+      const buf=await f.arrayBuffer(), wb=XLSX.read(buf,{type:'array',cellDates:false});
+      const ws=wb.Sheets[wb.SheetNames[0]]; const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});
+      sheetNote=wb.SheetNames.length>1?' Sheet used: '+wb.SheetNames[0]+'.':''; loadTable(rows);
+    }else{sheetNote='';readFile(f,t=>loadTable(csvToRows(t)))}
+  }catch(e){$('dataInfo').innerHTML='<div class="err">Could not read the file: '+String(e&&e.message||e)+'</div>'}
+}
+function reload(){ if(lastRaw)loadTable(lastRaw); else if(lastText)loadText(lastText) }
+
 /* ---------- Inputs ---------- */
-function loadText(t){
+function loadText(t,fromTable){
+  if(!fromTable){lastRaw=null;detNote=''}
   const p=parseCSV(t);
   if(p.error){S.data=null;$('dataInfo').innerHTML='<div class="err">'+p.error+'</div>';recompute();return}
   const total=p.rows.length, ds=$('dstart').value, de=$('dend').value;
@@ -1357,16 +1431,16 @@ function loadText(t){
   }
   S.data=aggregate(p); S.data.total=total; S.ref=null; $('refInfo').textContent='';
   const D=S.data;
-  $('dataInfo').innerHTML=`Read ${D.n} rows as <b>${D.kind}</b> data, from ${D.first} to ${D.last}. Each number is taken as kWh for its period.`+(D.total!==D.n?` Dates keep ${D.n} of ${D.total} rows.`:'')+(D.bad?` ${D.bad} line(s) could not be read and were skipped.`:'');
+  $('dataInfo').innerHTML=`Read ${D.n} rows as <b>${D.kind}</b> data, from ${D.first} to ${D.last}. Each number is taken as kWh for its period.`+(detNote?' '+detNote:'')+(D.total!==D.n?` Dates keep ${D.n} of ${D.total} rows.`:'')+(D.bad?` ${D.bad} line(s) could not be read and were skipped.`:'');
   recompute();
 }
 function readFile(f,cb){const r=new FileReader(); r.onload=()=>cb(String(r.result)); r.readAsText(f)}
-$('file').onchange=e=>{if(e.target.files[0]){S.example=false;$('exBanner').classList.add('hide');readFile(e.target.files[0],loadText)}};
-$('usePaste').onclick=()=>{S.example=false;$('exBanner').classList.add('hide');loadText($('paste').value)};
+$('file').onchange=e=>{if(e.target.files[0])handleFile(e.target.files[0])};
+$('usePaste').onclick=()=>{S.example=false;$('exBanner').classList.add('hide');loadTable(csvToRows($('paste').value))};
 const dz=$('drop');
 ['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('on')}));
 ['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('on')}));
-dz.addEventListener('drop',e=>{const f=e.dataTransfer.files[0]; if(f){S.example=false;$('exBanner').classList.add('hide');readFile(f,loadText)}});
+dz.addEventListener('drop',e=>{const f=e.dataTransfer.files[0]; if(f)handleFile(f)});
 function useRef(t){
   const R=parseRef(t);
   if(R.error){S.ref=null;$('refInfo').innerHTML='<div class="err">'+R.error+'</div>';recompute();return}
@@ -1378,9 +1452,9 @@ $('useRef').onclick=()=>useRef($('refText').value);
 $('refFile').onchange=e=>{if(e.target.files[0])readFile(e.target.files[0],t=>{$('refText').value=t.length>200000?'(file loaded)':t;useRef(t)})};
 $('copyUrl').onclick=async()=>{try{await navigator.clipboard.writeText($('refLink').dataset.u||'');$('refInfo').textContent='Address copied.'}catch(e){$('refInfo').textContent='Copy was refused. Select the address above and copy it.'}};
 $('copyRep').onclick=async()=>{try{await navigator.clipboard.writeText($('repText').value);$('copyMsg').textContent='Copied.'}catch(e){$('copyMsg').textContent='Copy was refused. Open "Show the report text" and copy from there.'}};
-['dstart','dend','lat','lon','cap','tz','pr','pf','tc','td','tm','th','manual','name'].forEach(id=>$(id).addEventListener('input',()=>{if(id==='lat'||id==='lon'||id==='tz'){S.ref=null;$('refInfo').textContent=''} if(lastText&&(id==='tz'||id==='dstart'||id==='dend'))loadText(lastText); else recompute()}));
-$('stamp').onchange=()=>{if(lastText)loadText(lastText)};
-let lastText=''; const _lt=loadText; loadText=function(t){lastText=t;_lt(t)};
+['dstart','dend','lat','lon','cap','tz','pr','pf','tc','td','tm','th','manual','name'].forEach(id=>$(id).addEventListener('input',()=>{if(id==='lat'||id==='lon'||id==='tz'){S.ref=null;$('refInfo').textContent=''} if((lastRaw||lastText)&&(id==='tz'||id==='dstart'||id==='dend'))reload(); else recompute()}));
+$('stamp').onchange=reload; $('unit').onchange=reload;
+let lastText=''; const _lt=loadText; loadText=function(t,f){lastText=t;_lt(t,f)};
 
 /* ---------- Example (made up) ---------- */
 $('example').onclick=()=>{
