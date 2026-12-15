@@ -134,8 +134,8 @@ a{color:var(--acc)}
 <section class="card hide" id="s3">
 <h2>3. Weather reference</h2>
 <div class="use"><b>Used for:</b> the hourly curve check, the daily check and the weather labels (sunny, cloudy, rain) on the graph. NASA's sunshine for each day tells the page how much the device should have made on a cloudy or clear day. Not needed for monthly data.</div>
-<p class="sub">Hourly and daily checks compare with NASA POWER irradiation for the device's location. Press Generate results below, or the fetch button here, and the page fetches it. If the browser or network blocks the call, open the link, copy what it shows, and paste it into the box that opens below. Monthly data needs no weather reference.</p>
-<div class="row"><button id="fetchRef">Fetch weather from NASA POWER</button><span id="fetchMsg" class="note"></span></div>
+<p class="sub">Hourly and daily checks compare with NASA POWER irradiation for the device's location. Press Generate results below and the page fetches it. If the browser or network blocks the call, open the link, copy what it shows, and paste it into the box that opens below, then press Generate results again. Monthly data needs no weather reference.</p>
+<div id="fetchMsg" class="note"></div>
 <div class="note cov"><b>Data period (NASA POWER):</b> hourly solar data from <b>1 January 2001</b>, daily solar data from <b>1 January 1984</b>, up to within about <b>5 to 7 days of today</b>. Older hourly requests and the last few days have no values, and those days show NO REF. Values are satellite-based and about 50 km wide (half a degree), not a reading at the device. Rainfall comes with a 2 to 3 day delay and is a satellite and model estimate, so it can miss a local shower.</div>
 <div id="refUrlBox" class="note"></div>
 <div class="row"><a id="refLink" href="#" target="_blank" rel="noopener">Open the NASA POWER request</a><button class="ghost" id="copyUrl">Copy the address</button></div>
@@ -156,7 +156,7 @@ a{color:var(--acc)}
 
 <div class="card"><h2>Generate results</h2>
 <p class="sub">One press does everything: it fetches the NASA POWER weather for your dates and location (if the data is hourly or daily), opens the Results tab, and for a Singapore location also fetches the rainfall and forecast text for the flagged days.</p>
-<div class="row"><button id="genBtn">Generate results</button><button class="ghost" id="toRes">Show results without fetching</button></div>
+<div class="row"><button id="genBtn">Generate results</button></div>
 <div id="genMsg" class="note"></div></div>
 </div>
 <div id="pRes" class="hide">
@@ -1612,7 +1612,7 @@ $('example').onclick=()=>{
 async function fetchNasa(){
   const u=$('refLink').dataset.u; const m=$('fetchMsg'); let ok=false;
   if(!u){m.textContent='Load the generation data and the location first.';return false}
-  m.textContent='Fetching…'; $('fetchRef').disabled=true;
+  m.textContent='Fetching…';
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),60000);
     let r=await fetch(u,{signal:ctl.signal}), extra=true;
@@ -1623,10 +1623,8 @@ async function fetchNasa(){
     $('refText').value=txt.length>200000?'(response loaded)':txt; useRef(txt); ok=!!S.ref;
     m.textContent=ok?(extra?'Done.':'Done. The rain and clear-sky data were not accepted, so only sunshine is used.'):'The response could not be used.';
   }catch(e){m.textContent='The call failed ('+(e&&e.name==='AbortError'?'timed out':'blocked or offline')+'). Open the link and paste the response below instead.'}
-  finally{$('fetchRef').disabled=false}
   return ok;
 }
-$('fetchRef').onclick=fetchNasa;
 $('fcBtn').onclick=async()=>{
   const m=$('fcMsg'),o=$('fcOut'); m.textContent='Fetching…'; o.textContent='';
   try{
@@ -1763,7 +1761,7 @@ function showTab(n){
   $('tabIn').setAttribute('aria-selected',String(!res)); $('tabRes').setAttribute('aria-selected',String(res));
   if(res)recompute(); window.scrollTo(0,0);
 }
-$('tabIn').onclick=()=>showTab(0); $('tabRes').onclick=()=>showTab(1); $('toRes').onclick=()=>showTab(1);
+$('tabIn').onclick=()=>showTab(0); $('tabRes').onclick=()=>showTab(1); 
 function tabBadge(R){
   const nf=Object.values(S.dayStatus||{}).filter(x=>x==='FLAG').length+((R&&R.monRows)||[]).filter(r=>r.status==='FLAG').length;
   $('tabRes').textContent='2. Results'+(S.data&&nf?' ('+nf+' flagged)':'');
@@ -1779,7 +1777,7 @@ $('genBtn').onclick=async()=>{
     if(S.data.kind!=='monthly'&&!S.ref){
       g.textContent='Fetching the NASA POWER weather…';
       const ok=await fetchNasa();
-      if(!ok){g.innerHTML='<span style="color:var(--bad)">The NASA call did not work, so I stayed here. Open the request link in step 3 and paste the response, or press "Show results without fetching".</span>';return}
+      if(!ok){g.innerHTML='<span style="color:var(--bad)">The NASA call did not work, so I stayed here. Open the request link in step 3, paste the response into the box there, and press Generate results again.</span>';return}
     }
     g.textContent=''; showTab(1);
     if(S.data.kind!=='monthly'&&inSG(lat,lon))await runSG();
