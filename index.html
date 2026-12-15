@@ -93,6 +93,7 @@ a{color:var(--acc)}
 <div><label for="td">Daily tolerance %</label><input id="td" type="number" step="1" value="10"></div>
 <div><label for="tm">Monthly tolerance %</label><input id="tm" type="number" step="1" value="10"></div>
 <div><label for="th">History tolerance %</label><input id="th" type="number" step="1" value="10"></div>
+<div id="tsnBox" class="hide"><label for="tsn">Sensor tolerance % (file has irradiation)</label><input id="tsn" type="number" step="1" value="10"></div>
 </div>
 <div id="atlasBox" class="note">Loading Global Solar Atlas values…</div>
 <div class="note cov"><b>Data period:</b> the built-in Atlas values come from the Global Solar Atlas Malaysia regional files, a long-term average that represents the years <b>up to 2018</b>. They are not weather for any particular year. The Atlas World layers cover up to 2025 but are not built in. Your own uploaded file keeps the period stated in that file's notes.</div>
@@ -1294,6 +1295,7 @@ function refRequest(){
 /* ---------- Main calculation ---------- */
 const covTxt=a=>a.manual?'the 12 values you typed':a.own?'your uploaded Atlas file, for the period stated in its notes':'the Atlas long-term average, years up to 2018';
 function recompute(){
+  $('tsnBox').classList.toggle('hide',!S.devIrr);
   const atlas=getAtlas(), box=$('atlasBox');
   if(atlas.loading)box.textContent='Loading Global Solar Atlas values…';
   else if(atlas.error)box.innerHTML='<div class="err">'+atlas.error+'</div>';
@@ -1304,7 +1306,7 @@ function recompute(){
   if(!S.data){$('results').classList.add('hide');$('tabRes').textContent='2. Results';return}
   $('results').classList.remove('hide');
   const cfg={cap:num('cap',NaN),lat:num('lat',NaN),lon:num('lon',NaN),tz:num('tz',8),pr:num('pr',0.8),pf:num('pf',1),
-    tc:num('tc',10)/100,td:num('td',10)/100,tm:num('tm',10)/100,th:num('th',10)/100};
+    tc:num('tc',10)/100,td:num('td',10)/100,tm:num('tm',10)/100,th:num('th',10)/100,ts:num('tsn',10)/100};
   const msgs=[]; if(!(cfg.cap>0))msgs.push('Enter the device capacity in kWp.'); if(isNaN(cfg.lat)||isNaN(cfg.lon))msgs.push('Enter the latitude and longitude.');
   if(msgs.length){$('msgs').innerHTML=msgs.map(m=>`<div class="err">${m}</div>`).join('');$('stats').innerHTML='';$('out').innerHTML='';return}
   const D=S.data, R={cfg,atlas,lines:[]}, stats=[]; let html='';
@@ -1348,13 +1350,15 @@ function recompute(){
     }
     const maxPsh=Math.max(0,...rows.filter(r=>r.psh!=null).map(r=>r.psh));
     rows.forEach(r=>{if(r.status!=='NO REF')r.w=weatherOf(r.d,r.psh,maxPsh,cfg.tz)});
+    if(S.devIrr&&D.kind==='daily')rows.forEach(r=>{ if(r.status!=='NO REF'&&S.devIrr[r.d]!=null&&r.psh>0){r.dev=S.devIrr[r.d];r.devDiff=(r.dev-r.psh)/r.psh;r.devSt=Math.abs(r.devDiff)<=cfg.ts?'OK':'FLAG'} });
     const chk=rows.filter(r=>r.status!=='NO REF');
     if(D.kind==='daily')stats.push(['Days checked',chk.length],['Days flagged',chk.filter(r=>r.status==='FLAG').length]);
+    const hasDev=chk.some(r=>r.dev!=null); if(hasDev)stats.push(['Sensor days flagged',chk.filter(r=>r.devSt==='FLAG').length]);
     html+=`<h3>Daily check</h3><p class="note"><b>Weather data period:</b> NASA POWER daily, available from 1984 to within about a week of today. Expected = capacity × peak sun hours × performance ratio, with a band of ±${pctS(cfg.td)}. Cloudy and wet days are expected to sit low, so a flag is a prompt to look, not a verdict.</p>`;
-    html+='<div class="tw"><table><tr><th>Day</th><th>Actual kWh</th><th>Expected kWh</th><th>Low</th><th>High</th><th>Peak sun hours</th><th>Cloud %</th><th>Weather</th><th>Rain mm</th><th>Result</th></tr>'+
-      rows.map(r=>r.status==='NO REF'?`<tr><td>${fmtD(r.d)}</td><td>${f1(r.A)}</td><td colspan="7"></td><td>${pill('NO REF')}</td></tr>`:`<tr><td>${fmtD(r.d)}</td><td>${f1(r.A)}</td><td>${f1(r.E)}</td><td>${f1(r.lo)}</td><td>${f1(r.hi)}</td><td>${f2(r.psh)}</td><td>${r.cloud!=null?Math.round(r.cloud):''}</td><td>${r.w&&r.w.k?WX[r.w.k].i+' '+WX[r.w.k].l:''}</td><td>${r.w&&r.w.rain!=null?r.w.rain.toFixed(1):''}</td><td>${pill(r.status)}</td></tr>`).join('')+'</table></div><div class="cv"><canvas id="cD"></canvas></div>';
+    html+='<div class="tw"><table><tr><th>Day</th><th>Actual kWh</th><th>Expected kWh</th><th>Low</th><th>High</th><th>Peak sun hours</th><th>Cloud %</th><th>Weather</th><th>Rain mm</th>'+(hasDev?'<th>Device irradiation kWh/m²</th><th>Diff vs NASA</th><th>Sensor</th>':'')+'<th>Result</th></tr>'+
+      rows.map(r=>r.status==='NO REF'?`<tr><td>${fmtD(r.d)}</td><td>${f1(r.A)}</td><td colspan="${7+(hasDev?3:0)}"></td><td>${pill('NO REF')}</td></tr>`:`<tr><td>${fmtD(r.d)}</td><td>${f1(r.A)}</td><td>${f1(r.E)}</td><td>${f1(r.lo)}</td><td>${f1(r.hi)}</td><td>${f2(r.psh)}</td><td>${r.cloud!=null?Math.round(r.cloud):''}</td><td>${r.w&&r.w.k?WX[r.w.k].i+' '+WX[r.w.k].l:''}</td><td>${r.w&&r.w.rain!=null?r.w.rain.toFixed(1):''}</td>${hasDev?`<td>${r.dev!=null?f2(r.dev):''}</td><td>${r.devDiff!=null?pctS(r.devDiff):''}</td><td>${r.devSt?pill(r.devSt):''}</td>`:''}<td>${pill(r.status)}</td></tr>`).join('')+'</table></div>'+(hasDev?'<div class="note"><b>Sensor check:</b> the device irradiation is the plant\'s own sensor reading from your file, compared with NASA POWER\'s all-sky value for the same day (limit: the sensor tolerance in step 1). NASA\'s grid is about 50 km wide, so one odd day may be the area and not the sensor. A gap that stays on one side day after day points to a dirty or uncalibrated sensor.</div>':'')+'<div class="cv"><canvas id="cD"></canvas></div>';
     R.dayRows=chk; R.wRows=chk; html=weatherBlock(chk,cfg)+html;
-    R.lines.push('Daily check','day,actual_kwh,expected_kwh,low,high,peak_sun_hours,cloud_pct,weather,rain_mm,result',...rows.map(r=>r.status==='NO REF'?`${r.d},${f2(r.A)},,,,,,,,NO REF`:`${r.d},${f2(r.A)},${f2(r.E)},${f2(r.lo)},${f2(r.hi)},${f2(r.psh)},${r.cloud!=null?Math.round(r.cloud):''},${r.w&&r.w.k?WX[r.w.k].l:''},${r.w&&r.w.rain!=null?r.w.rain.toFixed(1):''},${r.status}`),'');
+    R.lines.push('Daily check','day,actual_kwh,expected_kwh,low,high,peak_sun_hours,cloud_pct,weather,rain_mm,result,device_irradiation_kwh_m2,sensor_diff,sensor_result',...rows.map(r=>r.status==='NO REF'?`${r.d},${f2(r.A)},,,,,,,,NO REF,,,`:`${r.d},${f2(r.A)},${f2(r.E)},${f2(r.lo)},${f2(r.hi)},${f2(r.psh)},${r.cloud!=null?Math.round(r.cloud):''},${r.w&&r.w.k?WX[r.w.k].l:''},${r.w&&r.w.rain!=null?r.w.rain.toFixed(1):''},${r.status},${r.dev!=null?f2(r.dev):''},${r.devDiff!=null?pctS(r.devDiff):''},${r.devSt||''}`),'');
   }
 
   /* monthly */
@@ -1490,7 +1494,9 @@ function detectTable(rows){
   let cap=null; const ci=hdr.findIndex(h=>/capacity/.test(h)&&/kwp|kw/.test(h));
   if(ci>=0){const v=parseFloat(String((body.find(r=>txt(r[ci])!=='')||[])[ci]).replace(/,/g,'')); if(v>0)cap=v}
   if(cap==null){const m=(title+' '+hdr.join(' ')).match(/(\d+(?:\.\d+)?)\s*kwp/i); if(m)cap=parseFloat(m[1])}
-  return{body,tc,vc,uc,how,hdr,ncol,cands,cap,names:hi>=0?rows[hi].map(txt):[]};
+  let irr=null; const ii=hdr.findIndex(h=>/irradi/.test(h)&&!/theor/.test(h));
+  if(ii>=0){const h=hdr[ii]; irr={i:ii,name:rows[hi][ii]?txt(rows[hi][ii]):'Irradiation',f:/mj/.test(h)?0.277778:(/(^|[^k])wh\/m/.test(h)?0.001:1)}}
+  return{irr,body,tc,vc,uc,how,hdr,ncol,cands,cap,names:hi>=0?rows[hi].map(txt):[]};
 }
 function loadTable(rows){
   lastRaw=rows;
@@ -1509,16 +1515,19 @@ function loadTable(rows){
   else if(/gwh/i.test(unitSrc)){factor=1e6;unitTxt='GWh, converted to kWh'}
   else if(/\bwh\b/i.test(unitSrc)&&!/kwh|mwh/i.test(unitSrc)){factor=0.001;unitTxt='Wh, converted to kWh'}
   else if(/kwh/i.test(unitSrc)){unitTxt='kWh'}
-  let tzOff=null; const lines=[];
+  let tzOff=null; const lines=[]; const devIrr={}; let devN=0;
   for(const r of d.body){
     const t=cellToTime(r[d.tc]), v=r[d.vc]; if(!t||v==null||v==='')continue;
     const m=t.match(/(Z|[+-]\d{2}:?\d{2})$/); if(m&&tzOff==null&&m[1]!=='Z'){const x=m[1].replace(':','');tzOff=(x[0]==='-'?-1:1)*(+x.slice(1,3)+ +x.slice(3,5)/60)}
     const n=parseFloat(String(v).replace(/,/g,'')); if(isNaN(n))continue;
     lines.push(t+','+(n*factor));
+    if(d.irr){const iv=parseFloat(String(r[d.irr.i]).replace(/,/g,'')); const ms=parseTime(t,num('tz',8)); if(!isNaN(iv)&&!isNaN(ms)){devIrr[ymd(ms)]=(devIrr[ymd(ms)]||0)+iv*d.irr.f;devN++}}
   }
   if(tzOff!=null&&$('tz').value!==String(tzOff)){$('tz').value=String(tzOff)}
   let capNote=''; if(d.cap&&!capTouched){$('cap').value=String(d.cap); capNote=` Capacity ${d.cap} kWp read from the file.`} else if(d.cap&&capTouched)capNote=` The file states ${d.cap} kWp; your own capacity entry is kept.`;
   detNote=`Time: column ${colName(d.tc)}${d.names[d.tc]?' ('+d.names[d.tc]+')':''}. Yield: column ${colName(d.vc)}${d.names[d.vc]?' ('+d.names[d.vc]+')':''}. Unit: ${unitTxt}.`+(tzOff!=null?` Time zone read from the timestamps: UTC${tzOff>=0?'+':''}${tzOff}.`:'')+capNote+sheetNote;
+  S.devIrr=devN?devIrr:null; S.devIrrName=d.irr?d.irr.name:'';
+  if(S.devIrr)detNote+=` Device irradiation read from column ${colName(d.irr.i)} (${d.irr.name}).`;
   loadText(lines.join('\n'),true);
 }
 function csvToRows(text){
@@ -1541,7 +1550,7 @@ function reload(){ if(lastRaw)loadTable(lastRaw); else if(lastText)loadText(last
 
 /* ---------- Inputs ---------- */
 function loadText(t,fromTable){
-  if(!fromTable){lastRaw=null;detNote=''}
+  if(!fromTable){lastRaw=null;detNote='';S.devIrr=null}
   const p=parseCSV(t);
   if(p.error){S.data=null;$('dataInfo').innerHTML='<div class="err">'+p.error+'</div>';recompute();return}
   const total=p.rows.length, ds=$('dstart').value, de=$('dend').value;
@@ -1574,7 +1583,7 @@ function useRef(t){
 $('useRef').onclick=()=>useRef($('refText').value);
 $('copyUrl').onclick=async()=>{try{await navigator.clipboard.writeText($('refLink').dataset.u||'');$('refInfo').textContent='Address copied.'}catch(e){$('refInfo').textContent='Copy was refused. Select the address above and copy it.'}};
 $('copyRep').onclick=async()=>{try{await navigator.clipboard.writeText($('repText').value);$('copyMsg').textContent='Copied.'}catch(e){$('copyMsg').textContent='Copy was refused. Open "Show the report text" and copy from there.'}};
-['dstart','dend','lat','lon','cap','tz','pr','pf','tc','td','tm','th','manual','name'].forEach(id=>$(id).addEventListener('input',()=>{if(id==='lat'||id==='lon'||id==='tz'){S.ref=null;$('refInfo').textContent=''} if((lastRaw||lastText)&&(id==='tz'||id==='dstart'||id==='dend'))reload(); else recompute()}));
+['dstart','dend','lat','lon','cap','tz','pr','pf','tc','td','tm','th','tsn','manual','name'].forEach(id=>$(id).addEventListener('input',()=>{if(id==='lat'||id==='lon'||id==='tz'){S.ref=null;$('refInfo').textContent=''} if((lastRaw||lastText)&&(id==='tz'||id==='dstart'||id==='dend'))reload(); else recompute()}));
 $('stamp').onchange=reload; $('unit').onchange=reload; $('ycol').onchange=reload;
 $('cap').addEventListener('input',()=>{capTouched=true});
 let lastText=''; const _lt=loadText; loadText=function(t,f){lastText=t;_lt(t,f)};
