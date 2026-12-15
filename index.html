@@ -119,6 +119,7 @@ a{color:var(--acc)}
 <details><summary>Or paste the data</summary><textarea id="paste" placeholder="2026-12-05 08:00,1.2&#10;2026-12-05 09:00,2.9"></textarea><div class="row"><button class="ghost" id="usePaste">Use pasted data</button></div></details>
 <div class="row">
 <div><label for="stamp">The time in each row marks</label><select id="stamp"><option value="start">the start of the period</option><option value="end">the end of the period</option></select></div>
+<div><label for="ycol">Yield column</label><select id="ycol"><option value="auto">Pick automatically</option></select></div>
 <div><label for="unit">Unit of the yield column</label><select id="unit"><option value="auto">Read from the file</option><option value="1">kWh</option><option value="1000">MWh</option><option value="0.001">Wh</option></select></div>
 <div><label for="dstart">Start date (optional)</label><input id="dstart" type="date"></div>
 <div><label for="dend">End date (optional)</label><input id="dend" type="date"></div>
@@ -132,14 +133,16 @@ a{color:var(--acc)}
 <section class="card hide" id="s3">
 <h2>3. Weather reference</h2>
 <div class="use"><b>Used for:</b> the hourly curve check, the daily check and the weather labels (sunny, cloudy, rain) on the graph. NASA's sunshine for each day tells the page how much the device should have made on a cloudy or clear day. Not needed for monthly data.</div>
-<p class="sub">Hourly and daily checks compare with NASA POWER irradiation for the device's location. Press the button and the page fetches it. If the browser or network blocks the call, open the link, copy what it shows, and paste it below. Monthly data needs no weather reference.</p>
+<p class="sub">Hourly and daily checks compare with NASA POWER irradiation for the device's location. Press Generate results below, or the fetch button here, and the page fetches it. If the browser or network blocks the call, open the link, copy what it shows, and paste it into the box that opens below. Monthly data needs no weather reference.</p>
 <div class="row"><button id="fetchRef">Fetch weather from NASA POWER</button><span id="fetchMsg" class="note"></span></div>
 <div class="note cov"><b>Data period (NASA POWER):</b> hourly solar data from <b>1 January 2001</b>, daily solar data from <b>1 January 1984</b>, up to within about <b>5 to 7 days of today</b>. Older hourly requests and the last few days have no values, and those days show NO REF. Values are satellite-based and about 50 km wide (half a degree), not a reading at the device. Rainfall comes with a 2 to 3 day delay and is a satellite and model estimate, so it can miss a local shower.</div>
 <div id="refUrlBox" class="note"></div>
 <div class="row"><a id="refLink" href="#" target="_blank" rel="noopener">Open the NASA POWER request</a><button class="ghost" id="copyUrl">Copy the address</button></div>
-<label for="refText" style="margin-top:10px">Or paste the response here, or choose a saved file</label>
+<details><summary>Fetch blocked? Paste the response instead</summary>
+<label for="refText" style="margin-top:8px">Paste the response here</label>
 <textarea id="refText" placeholder='{"type":"Feature", ... "properties":{"parameter":{"ALLSKY_SFC_SW_DWN":{...}}}}'></textarea>
-<div class="row"><input id="refFile" type="file" accept=".json,.txt,application/json" style="max-width:280px"><button class="ghost" id="useRef">Use this response</button></div>
+<div class="row"><button class="ghost" id="useRef">Use this response</button></div>
+</details>
 <div id="refInfo" class="note"></div>
 <details><summary>Singapore 24-hour forecast (review hint only)</summary>
 <div class="use"><b>Used for:</b> nothing in the checks. It only shows today's forecast so a reviewer can see current conditions.</div>
@@ -150,7 +153,10 @@ a{color:var(--acc)}
 </details>
 </section>
 
-<div class="row"><button id="toRes">Show results</button><span class="note">The results are on the next tab.</span></div>
+<div class="card"><h2>Generate results</h2>
+<p class="sub">One press does everything: it fetches the NASA POWER weather for your dates and location (if the data is hourly or daily), opens the Results tab, and for a Singapore location also fetches the rainfall and forecast text for the flagged days.</p>
+<div class="row"><button id="genBtn">Generate results</button><button class="ghost" id="toRes">Show results without fetching</button></div>
+<div id="genMsg" class="note"></div></div>
 </div>
 <div id="pRes" class="hide">
 <div id="noRes" class="card empty">No data yet. Add the device and the generation data in the Data input tab.</div>
@@ -1436,7 +1442,7 @@ function drawHour(R,cfg,d){
 
 
 /* ---------- Excel / CSV table reading ---------- */
-let lastRaw=null, detNote='', sheetNote='';
+let lastRaw=null, detNote='', sheetNote='', resetY=true, capTouched=false;
 function loadSheetJS(){
   if(window.XLSX)return Promise.resolve();
   return new Promise((res,rej)=>{const sc=document.createElement('script'); sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; sc.onload=res; sc.onerror=()=>rej(new Error('Could not load the Excel reader')); document.head.appendChild(sc)});
@@ -1451,23 +1457,49 @@ function cellToTime(v){
 function detectTable(rows){
   rows=rows.filter(r=>r&&r.some(c=>c!=null&&String(c).trim()!==''));
   if(!rows.length)return null;
-  const first=rows[0].map(c=>String(c==null?'':c).trim().toLowerCase());
-  const hasHeader=first.some(c=>c&&isNaN(Number(c))&&isNaN(parseTime(c,0)));
-  const hdr=hasHeader?first:[], body=hasHeader?rows.slice(1):rows, ncol=Math.max(...rows.map(r=>r.length));
+  const txt=c=>String(c==null?'':c).trim();
+  const isTimeLike=c=>{const t=cellToTime(c); return t!==''&&!isNaN(parseTime(t,0))};
+  /* header row: first of the top rows with 3 or more filled cells where most are text, not dates or numbers */
+  let hi=-1;
+  for(let i=0;i<Math.min(rows.length,12);i++){
+    const r=rows[i], filled=r.filter(c=>txt(c)!==''); if(filled.length<2)continue;
+    const texty=filled.filter(c=>isNaN(Number(txt(c)))&&!isTimeLike(c)).length;
+    if(texty>=Math.max(2,filled.length*0.6)){hi=i;break}
+  }
+  const hdr=hi>=0?rows[hi].map(c=>txt(c).toLowerCase()):[], body=rows.slice(hi+1), ncol=Math.max(...rows.map(r=>r.length));
+  const title=hi>0?rows.slice(0,hi).map(r=>r.map(txt).join(' ')).join(' '):'';
   const find=(...res)=>{for(const re of res){const i=hdr.findIndex(h=>re.test(h)); if(i>=0)return i} return -1};
-  let tc=find(/datetime_start_local/,/start.*local|local.*start/,/local.*(date|time)/,/(date|time).*local/,/datetime|timestamp|date.?time/,/^date$|^time$/,/date|time/);
+  const bad=/total|cumul|specific|theoretical|loss|self|revenue|charge|discharge|export|capacity|irradi|temperature|co2|coal|peak|ratio|hours/;
+  const findOk=(...res)=>{for(const re of res){const i=hdr.findIndex(h=>re.test(h)&&!bad.test(h)); if(i>=0)return i} return -1};
+  let tc=find(/datetime_start_local/,/start.*local|local.*start/,/local.*(date|time)/,/(date|time).*local/,/datetime|timestamp|date.?time/,/statistical period|period/,/^date$|^time$/,/date|time/);
   if(tc>=0&&/utc/.test(hdr[tc])){const alt=find(/datetime_start_local/,/local/); if(alt>=0)tc=alt}
-  let vc=find(/^value$/,/kwh|mwh|yield|energy|generation|production|output|pv/);
+  if(tc<0){ /* first column whose body values look like dates */
+    for(let c=0;c<ncol;c++){const vals=body.slice(0,8).map(r=>r[c]).filter(v=>txt(v)!==''); if(vals.length&&vals.every(isTimeLike)){tc=c;break}}
+  }
+  let vc=find(/^value$/);
+  if(vc<0)vc=find(/inverter yield|ac yield|inverter.*energy/);
+  if(vc<0)vc=find(/^pv yield|pv.*yield/);
+  if(vc<0)vc=findOk(/kwh|mwh|yield|energy|generation|production|output|pv/);
   let how='by header';
   if(tc<0){tc=0;how='column A'}
   if(vc<0||vc===tc){vc=ncol>=4?3:1;how=how==='by header'?'by header (yield: column '+colName(vc)+')':how+', yield column '+colName(vc)}
   const uc=find(/unit/);
-  return{body,tc,vc,uc,how,hdr,ncol};
+  /* columns that hold mostly numbers: candidates for the yield column */
+  const cands=[]; for(let c=0;c<ncol;c++){ if(c===tc)continue; const vals=body.map(r=>r[c]).filter(v=>txt(v)!==''); if(vals.length&&vals.filter(v=>!isNaN(parseFloat(String(v).replace(/,/g,'')))).length>=vals.length*0.8)cands.push({i:c,name:(rows[hi]&&txt(rows[hi][c]))||('Column '+colName(c))}) }
+  /* capacity: from a capacity column, else a number followed by kWp in the title rows or header */
+  let cap=null; const ci=hdr.findIndex(h=>/capacity/.test(h)&&/kwp|kw/.test(h));
+  if(ci>=0){const v=parseFloat(String((body.find(r=>txt(r[ci])!=='')||[])[ci]).replace(/,/g,'')); if(v>0)cap=v}
+  if(cap==null){const m=(title+' '+hdr.join(' ')).match(/(\d+(?:\.\d+)?)\s*kwp/i); if(m)cap=parseFloat(m[1])}
+  return{body,tc,vc,uc,how,hdr,ncol,cands,cap,names:hi>=0?rows[hi].map(txt):[]};
 }
 function loadTable(rows){
   lastRaw=rows;
   const d=detectTable(rows);
   if(!d){S.data=null;$('dataInfo').innerHTML='<div class="err">The file is empty.</div>';recompute();return}
+  /* yield column choice */
+  const yc=$('ycol'), prev=yc.dataset.sig, sig=d.cands.map(c=>c.i+c.name).join('|');
+  if(prev!==sig||resetY){yc.innerHTML='<option value="auto">Pick automatically</option>'+d.cands.map(c=>`<option value="${c.i}">${esc(c.name)} (column ${colName(c.i)})</option>`).join(''); yc.dataset.sig=sig; resetY=false}
+  const picked=yc.value; if(picked!=='auto'&&d.cands.some(c=>String(c.i)===picked)){d.vc=+picked; d.how='chosen'}
   const sel=$('unit').value; let factor=1, unitTxt='kWh (assumed)';
   const unitCell=d.uc>=0?String((d.body.find(r=>r[d.uc]!=null&&r[d.uc]!=='')||[])[d.uc]||'').trim():'';
   const hdrName=d.hdr[d.vc]||'';
@@ -1485,7 +1517,8 @@ function loadTable(rows){
     lines.push(t+','+(n*factor));
   }
   if(tzOff!=null&&$('tz').value!==String(tzOff)){$('tz').value=String(tzOff)}
-  detNote=`Time: column ${colName(d.tc)}${d.hdr[d.tc]?' ('+d.hdr[d.tc]+')':''}. Yield: column ${colName(d.vc)}${d.hdr[d.vc]?' ('+d.hdr[d.vc]+')':''}. Unit: ${unitTxt}.`+(tzOff!=null?` Time zone read from the timestamps: UTC${tzOff>=0?'+':''}${tzOff}.`:'')+sheetNote;
+  let capNote=''; if(d.cap&&!capTouched){$('cap').value=String(d.cap); capNote=` Capacity ${d.cap} kWp read from the file.`} else if(d.cap&&capTouched)capNote=` The file states ${d.cap} kWp; your own capacity entry is kept.`;
+  detNote=`Time: column ${colName(d.tc)}${d.names[d.tc]?' ('+d.names[d.tc]+')':''}. Yield: column ${colName(d.vc)}${d.names[d.vc]?' ('+d.names[d.vc]+')':''}. Unit: ${unitTxt}.`+(tzOff!=null?` Time zone read from the timestamps: UTC${tzOff>=0?'+':''}${tzOff}.`:'')+capNote+sheetNote;
   loadText(lines.join('\n'),true);
 }
 function csvToRows(text){
@@ -1494,7 +1527,7 @@ function csvToRows(text){
   return ls.map(l=>l.split(dl).map(c=>c.trim().replace(/^"|"$/g,'')));
 }
 async function handleFile(f){
-  S.example=false;$('exBanner').classList.add('hide');
+  resetY=true; S.example=false;$('exBanner').classList.add('hide');
   try{
     if(/\.xlsx?$/i.test(f.name)){
       await loadSheetJS();
@@ -1526,7 +1559,7 @@ function loadText(t,fromTable){
 }
 function readFile(f,cb){const r=new FileReader(); r.onload=()=>cb(String(r.result)); r.readAsText(f)}
 $('file').onchange=e=>{if(e.target.files[0])handleFile(e.target.files[0])};
-$('usePaste').onclick=()=>{S.example=false;$('exBanner').classList.add('hide');loadTable(csvToRows($('paste').value))};
+$('usePaste').onclick=()=>{resetY=true;S.example=false;$('exBanner').classList.add('hide');loadTable(csvToRows($('paste').value))};
 const dz=$('drop');
 ['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('on')}));
 ['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('on')}));
@@ -1539,11 +1572,11 @@ function useRef(t){
   recompute();
 }
 $('useRef').onclick=()=>useRef($('refText').value);
-$('refFile').onchange=e=>{if(e.target.files[0])readFile(e.target.files[0],t=>{$('refText').value=t.length>200000?'(file loaded)':t;useRef(t)})};
 $('copyUrl').onclick=async()=>{try{await navigator.clipboard.writeText($('refLink').dataset.u||'');$('refInfo').textContent='Address copied.'}catch(e){$('refInfo').textContent='Copy was refused. Select the address above and copy it.'}};
 $('copyRep').onclick=async()=>{try{await navigator.clipboard.writeText($('repText').value);$('copyMsg').textContent='Copied.'}catch(e){$('copyMsg').textContent='Copy was refused. Open "Show the report text" and copy from there.'}};
 ['dstart','dend','lat','lon','cap','tz','pr','pf','tc','td','tm','th','manual','name'].forEach(id=>$(id).addEventListener('input',()=>{if(id==='lat'||id==='lon'||id==='tz'){S.ref=null;$('refInfo').textContent=''} if((lastRaw||lastText)&&(id==='tz'||id==='dstart'||id==='dend'))reload(); else recompute()}));
-$('stamp').onchange=reload; $('unit').onchange=reload;
+$('stamp').onchange=reload; $('unit').onchange=reload; $('ycol').onchange=reload;
+$('cap').addEventListener('input',()=>{capTouched=true});
 let lastText=''; const _lt=loadText; loadText=function(t,f){lastText=t;_lt(t,f)};
 
 /* ---------- Example (made up) ---------- */
@@ -1567,9 +1600,9 @@ $('example').onclick=()=>{
   $('stamp').value='start'; lastText=lines.join('\n'); loadText(lastText);
   $('refText').value='(example weather reference loaded)'; useRef(JSON.stringify(ref));
 };
-$('fetchRef').onclick=async()=>{
-  const u=$('refLink').dataset.u; const m=$('fetchMsg');
-  if(!u){m.textContent='Load the generation data and the location first.';return}
+async function fetchNasa(){
+  const u=$('refLink').dataset.u; const m=$('fetchMsg'); let ok=false;
+  if(!u){m.textContent='Load the generation data and the location first.';return false}
   m.textContent='Fetching…'; $('fetchRef').disabled=true;
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),60000);
@@ -1577,11 +1610,14 @@ $('fetchRef').onclick=async()=>{
     if(!r.ok){ r=await fetch(u.replace(/parameters=[^&]*/,'parameters=ALLSKY_SFC_SW_DWN'),{signal:ctl.signal}); extra=false }
     clearTimeout(t);
     const txt=await r.text();
-    if(!r.ok){m.textContent='NASA answered '+r.status+'. '+txt.slice(0,160);return}
-    $('refText').value=txt.length>200000?'(response loaded)':txt; useRef(txt); m.textContent=extra?'Done.':'Done. The rain and clear-sky data were not accepted, so only sunshine is used.';
+    if(!r.ok){m.textContent='NASA answered '+r.status+'. '+txt.slice(0,160);return false}
+    $('refText').value=txt.length>200000?'(response loaded)':txt; useRef(txt); ok=!!S.ref;
+    m.textContent=ok?(extra?'Done.':'Done. The rain and clear-sky data were not accepted, so only sunshine is used.'):'The response could not be used.';
   }catch(e){m.textContent='The call failed ('+(e&&e.name==='AbortError'?'timed out':'blocked or offline')+'). Open the link and paste the response below instead.'}
   finally{$('fetchRef').disabled=false}
-};
+  return ok;
+}
+$('fetchRef').onclick=fetchNasa;
 $('fcBtn').onclick=async()=>{
   const m=$('fcMsg'),o=$('fcOut'); m.textContent='Fetching…'; o.textContent='';
   try{
@@ -1631,7 +1667,7 @@ async function forecastDay(date){
   const top=Object.entries(c).sort((a,b)=>b[1]-a[1])[0]; const hi=recs.map(r=>+r.temperature_high).filter(x=>!isNaN(x)); const lo=recs.map(r=>+r.temperature_low).filter(x=>!isNaN(x));
   return{text:top?top[0]:null,t:hi.length?Math.max(...hi)+' / '+Math.min(...lo):''};
 }
-$('sgBtn').onclick=async()=>{
+async function runSG(){
   const lat=num('lat',NaN),lon=num('lon',NaN),m=$('sgMsg'),o=$('sgOut'); if(!S.data)return;
   const all=Object.keys(S.data.dayN||{}).filter(d=>S.data.dayN[d]>=(S.data.kind==='hourly'?20:1)).sort();
   const flagged=all.filter(d=>S.flagDays&&S.flagDays.has(d));
@@ -1647,7 +1683,8 @@ $('sgBtn').onclick=async()=>{
   }
   $('sgBtn').disabled=false; m.textContent=note;
   o.innerHTML='<div class="tw" style="margin-top:10px"><table><tr><th>Day</th><th>Check result</th><th>Rainfall mm</th><th>Station (km away)</th><th>Readings</th><th>Forecast text</th></tr>'+rows.map(r=>`<tr><td>${fmtD(r.d)}</td><td>${r.st?pill(r.st):''}</td><td>${r.rain&&r.rain.mm!=null?r.rain.mm.toFixed(1):''}</td><td>${r.rain?esc(r.rain.station)+' ('+r.rain.km.toFixed(1)+')':''}</td><td>${r.rain?Math.round(r.rain.cov*100)+'%'+(r.rain.partial?' low':''):''}</td><td style="text-align:left">${r.fc&&r.fc.text?esc(r.fc.text)+(r.fc.t?' ('+r.fc.t+' C)':''):(r.fc?esc(r.fc.why||''):'')}${r.err.length?' <span class="note">'+esc(r.err.join('; '))+'</span>':''}</td></tr>`).join('')+'</table></div><div class="note">Rainfall is the sum of 5-minute readings from the nearest station that has most of the day. A low readings figure means the station had gaps, so treat the total with care. A dry day with a low yield, or a very wet day with a high yield, is worth a closer look.</div>';
-};
+}
+$('sgBtn').onclick=runSG;
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- Map and address ---------- */
@@ -1722,6 +1759,23 @@ function tabBadge(R){
   const nf=Object.values(S.dayStatus||{}).filter(x=>x==='FLAG').length+((R&&R.monRows)||[]).filter(r=>r.status==='FLAG').length;
   $('tabRes').textContent='2. Results'+(S.data&&nf?' ('+nf+' flagged)':'');
 }
+
+$('genBtn').onclick=async()=>{
+  const g=$('genMsg'), btn=$('genBtn');
+  if(!S.data){g.innerHTML='<span style="color:var(--bad)">Add the generation data in step 2 first.</span>';return}
+  const lat=num('lat',NaN),lon=num('lon',NaN),cap=num('cap',NaN);
+  if(isNaN(lat)||isNaN(lon)||!(cap>0)){g.innerHTML='<span style="color:var(--bad)">Enter the latitude, longitude and capacity in step 1 first.</span>';return}
+  btn.disabled=true; g.textContent='';
+  try{
+    if(S.data.kind!=='monthly'&&!S.ref){
+      g.textContent='Fetching the NASA POWER weather…';
+      const ok=await fetchNasa();
+      if(!ok){g.innerHTML='<span style="color:var(--bad)">The NASA call did not work, so I stayed here. Open the request link in step 3 and paste the response, or press "Show results without fetching".</span>';return}
+    }
+    g.textContent=''; showTab(1);
+    if(S.data.kind!=='monthly'&&inSG(lat,lon))await runSG();
+  }finally{btn.disabled=false}
+};
 
 loadGrid();
 </script>
