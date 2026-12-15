@@ -53,6 +53,7 @@ details summary{cursor:pointer;color:var(--acc);margin-top:10px}
 footer{max-width:1100px;margin:0 auto;padding:0 20px 40px;color:var(--mut);font-size:12.5px}
 a{color:var(--acc)}
 .hide{display:none}
+.cov{border-left:3px solid var(--acc);padding-left:8px;margin-top:8px}
 </style>
 
 <header>
@@ -80,6 +81,15 @@ a{color:var(--acc)}
 <div><label for="th">History tolerance %</label><input id="th" type="number" step="1" value="10"></div>
 </div>
 <div id="atlasBox" class="note">Loading Global Solar Atlas values…</div>
+<div class="note cov"><b>Data period:</b> the built-in Atlas values come from the Global Solar Atlas Malaysia regional files, a long-term average that represents the years <b>up to 2018</b>. They are not weather for any particular year. The Atlas World layers cover up to 2025 but are not built in. Your own uploaded file keeps the period stated in that file's notes.</div>
+<div class="row"><button class="ghost" id="mapBtn">Show on map and look up the address</button><span id="mapMsg" class="note">Sends the coordinates to OpenStreetMap only when you press this.</span></div>
+<div id="mapOut" class="hide"><div id="addr" class="note"></div><iframe id="mapFrame" title="Map of the device location" style="width:100%;height:280px;border:1px solid var(--line);border-radius:8px;margin-top:6px" loading="lazy"></iframe><div class="note"><a id="mapBig" target="_blank" rel="noopener" href="#">Open a larger map</a> · The address is an estimate from the pin. It may name the nearest road or building.</div></div>
+<details><summary>Use your own Global Solar Atlas file (GeoTIFF format, about 1 km)</summary>
+<p class="note"><b>Format: GeoTIFF (.tif) only.</b> Do not upload the AAIGRID files (.asc). Upload the Malaysia <b>AvgDailyTotals GeoTIFF</b> zip from the Global Solar Atlas, or the monthly <i>PVOUT_01.tif</i> to <i>PVOUT_12.tif</i> files. The file stays in your browser. GeoTIFF is the right choice: the page reads one pixel from each file, while the AAIGRID text files would have to be read in full.</p>
+<input id="gsaFile" type="file" accept=".zip,.tif,.tiff" multiple>
+<div class="note">Accepted: a .zip of GeoTIFF files, or the 12 files <i>PVOUT_01.tif</i> to <i>PVOUT_12.tif</i>.</div>
+<div id="gsaInfo" class="note"></div>
+</details>
 <details><summary>Enter the 12 monthly values yourself</summary>
 <label for="manual" style="margin-top:8px">kWh per kWp per day, January to December, separated by commas. Overrides the lookup. Use it outside Singapore and Malaysia.</label>
 <textarea id="manual" placeholder="3.41, 3.84, 4.02, 3.75, 3.56, 3.42, 3.38, 3.48, 3.68, 3.57, 3.35, 3.18"></textarea>
@@ -99,6 +109,7 @@ a{color:var(--acc)}
 <div style="align-self:end"><button class="ghost" id="example">Try an example (made-up numbers)</button></div>
 </div>
 <div id="dataInfo" class="note">No data loaded.</div>
+<div class="note cov"><b>Data period:</b> whatever dates your file holds. The page does not limit them, but the weather reference below only covers certain years (see step 3).</div>
 <div id="exBanner" class="banner hide">Example data. These numbers and the weather reference are made up to show how the page works. They are not a real device.</div>
 </section>
 
@@ -106,6 +117,7 @@ a{color:var(--acc)}
 <h2>3. Weather reference</h2>
 <p class="sub">Hourly and daily checks compare with NASA POWER irradiation for the device's location. Press the button and the page fetches it. If the browser or network blocks the call, open the link, copy what it shows, and paste it below. Monthly data needs no weather reference.</p>
 <div class="row"><button id="fetchRef">Fetch weather from NASA POWER</button><span id="fetchMsg" class="note"></span></div>
+<div class="note cov"><b>Data period (NASA POWER):</b> hourly solar data from <b>1 January 2001</b>, daily solar data from <b>1 January 1984</b>, up to within about <b>5 to 7 days of today</b>. Older hourly requests and the last few days have no values, and those days show NO REF. Values are satellite-based and about 50 km wide (half a degree), not a reading at the device.</div>
 <div id="refUrlBox" class="note"></div>
 <div class="row"><a id="refLink" href="#" target="_blank" rel="noopener">Open the NASA POWER request</a><button class="ghost" id="copyUrl">Copy the address</button></div>
 <label for="refText" style="margin-top:10px">Or paste the response here, or choose a saved file</label>
@@ -115,8 +127,17 @@ a{color:var(--acc)}
 <details><summary>Singapore 24-hour forecast (review hint only)</summary>
 <div class="row"><button class="ghost" id="fcBtn">Get the forecast from data.gov.sg</button><span id="fcMsg" class="note"></span></div>
 <div id="fcOut" class="note"></div>
+<div class="note cov"><b>Data period:</b> today only. It is the latest forecast for the next 24 hours, with no history.</div>
 <div class="note">A forecast is a hint for a reviewer when a flagged day looks odd. It is not used in any check.</div>
 </details>
+</section>
+
+<section class="card hide" id="sgcard">
+<h2>Singapore weather on these days</h2>
+<p class="sub">Shown because the location is in Singapore. Rainfall is measured by the nearest NEA station (data.gov.sg). The forecast text is what NEA predicted for that day, not what was measured. It is a note for the reviewer and does not change any check.</p>
+<div class="note cov"><b>Data period:</b> <b>Rainfall:</b> NEA station readings every 5 minutes. The historical datasets on data.gov.sg start in <b>December 2016</b>. Whether the date request reaches that far back is not tested, and very recent days may be incomplete. <b>Forecast text:</b> the yearly historical forecast datasets for <b>2023 and 2024 only</b>. Other years show no forecast text.</div>
+<div class="row"><button id="sgBtn">Get Singapore weather</button><span id="sgMsg" class="note"></span></div>
+<div id="sgOut"></div>
 </section>
 
 <section class="card hide" id="results">
@@ -128,7 +149,7 @@ a{color:var(--acc)}
 <details><summary>Show the report text</summary><textarea id="repText" readonly style="min-height:140px"></textarea></details>
 </section>
 </main>
-<footer>Weather: NASA POWER, fetched by your browser. Expected yield: Global Solar Atlas, World Bank Group (ESMAP), data by Solargis, licence CC BY 4.0, regional files representing the period to 2018, resampled here to a grid of about 2 km. Weather: NASA POWER. These are reference checks to support a reviewer; they do not prove a certificate is valid.</footer>
+<footer>Weather: NASA POWER, fetched by your browser (hourly from 2001, daily from 1984, to within about a week of today). Expected yield: Global Solar Atlas, World Bank Group (ESMAP), data by Solargis, licence CC BY 4.0, regional files representing the period up to 2018, resampled here to a grid of about 2 km. Weather: NASA POWER. These are reference checks to support a reviewer; they do not prove a certificate is valid.</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
@@ -1116,6 +1137,7 @@ function atlasLookup(lat,lon){
 function getAtlas(){
   const man=$('manual').value.trim();
   if(man){const a=man.split(/[\s,;]+/).filter(Boolean).map(Number); if(a.length===12&&a.every(x=>x>0))return{vals:a,km:0,manual:true}; return{error:'The 12 values you typed are not valid. Enter 12 positive numbers.'}}
+  if(S.gsaVals)return{vals:S.gsaVals.vals,km:S.gsaVals.km,own:true};
   if(S.gridErr)return{error:'The Atlas file did not load ('+S.gridErr+'). Enter the 12 values yourself.'};
   if(!S.grid)return{loading:true};
   const a=atlasLookup(num('lat',NaN),num('lon',NaN));
@@ -1220,12 +1242,13 @@ function refRequest(){
 }
 
 /* ---------- Main calculation ---------- */
+const covTxt=a=>a.manual?'the 12 values you typed':a.own?'your uploaded Atlas file, for the period stated in its notes':'the Atlas long-term average, years up to 2018';
 function recompute(){
   const atlas=getAtlas(), box=$('atlasBox');
   if(atlas.loading)box.textContent='Loading Global Solar Atlas values…';
   else if(atlas.error)box.innerHTML='<div class="err">'+atlas.error+'</div>';
-  else box.innerHTML='Expected output at this location, kWh per kWp per day:'+'<div class="chips">'+atlas.vals.map((v,i)=>`<span class="chip">${MN[i]} ${v.toFixed(2)}</span>`).join('')+'</div>'+(atlas.manual?'<div class="note">Using the values you typed.</div>':atlas.km>0?`<div class="note">No value at the exact spot, so the nearest covered cell about ${atlas.km.toFixed(1)} km away is used.</div>`:'');
-  $('s3').classList.toggle('hide',!(S.data&&S.data.kind!=='monthly'));
+  else box.innerHTML='Expected output at this location, kWh per kWp per day:'+'<div class="chips">'+atlas.vals.map((v,i)=>`<span class="chip">${MN[i]} ${v.toFixed(2)}</span>`).join('')+'</div>'+(atlas.manual?'<div class="note">Using the values you typed.</div>':atlas.own?`<div class="note">Using your uploaded Atlas file${atlas.km>0?', cell about '+atlas.km.toFixed(1)+' km from the point':''}.</div>`:atlas.km>0?`<div class="note">No value at the exact spot, so the nearest covered cell about ${atlas.km.toFixed(1)} km away is used.</div>`:'');
+  $('s3').classList.toggle('hide',!(S.data&&S.data.kind!=='monthly')); showSG();
   if(S.data&&S.data.kind!=='monthly'){const u=refRequest(); $('refUrlBox').textContent=u||''; $('refLink').href=u||'#'; $('refLink').dataset.u=u||''}
   if(!S.data){$('results').classList.add('hide');return}
   $('results').classList.remove('hide');
@@ -1257,7 +1280,7 @@ function recompute(){
     }
     const chk=rows.filter(r=>r.status!=='NO REF');
     stats.push(['Days checked',chk.length],['Days flagged',chk.filter(r=>r.status==='FLAG').length]);
-    html+=`<h3>Hourly curve check</h3><p class="note">Each day is compared with the shape of NASA's hourly irradiation: no output before sunrise or after sunset, the curve within ${pctS(cfg.tc)} of the reference shape, and the day total within ${pctS(cfg.td)}.</p>`;
+    html+=`<h3>Hourly curve check</h3><p class="note"><b>Weather data period:</b> NASA POWER hourly, available from 2001 to within about a week of today. Each day is compared with the shape of NASA's hourly irradiation: no output before sunrise or after sunset, the curve within ${pctS(cfg.tc)} of the reference shape, and the day total within ${pctS(cfg.td)}.</p>`;
     html+='<div class="tw"><table><tr><th>Day</th><th>Actual kWh</th><th>Expected kWh</th><th>Total diff</th><th>Shape diff</th><th>Night kWh</th><th>Result</th><th>Why</th></tr>'+
       rows.map(r=>r.status==='NO REF'?`<tr><td>${fmtD(r.d)}</td><td colspan="5"></td><td>${pill('NO REF')}</td><td>no weather data for this day</td></tr>`:`<tr><td>${fmtD(r.d)}</td><td>${f1(r.A)}</td><td>${f1(r.E)}</td><td>${pctS(r.tot)}</td><td>${pctS(r.shape)}</td><td>${f2(r.night)}</td><td>${pill(r.status)}</td><td>${r.probs.join(', ')}</td></tr>`).join('')+'</table></div>';
     html+=`<div class="row"><label for="dsel" style="margin:0">Day to draw</label><select id="dsel" style="max-width:200px">${chk.map(r=>`<option value="${r.d}">${fmtD(r.d)}</option>`).join('')}</select></div><div class="cv"><canvas id="cH"></canvas></div>`;
@@ -1274,7 +1297,7 @@ function recompute(){
     }
     const chk=rows.filter(r=>r.status!=='NO REF');
     if(D.kind==='daily')stats.push(['Days checked',chk.length],['Days flagged',chk.filter(r=>r.status==='FLAG').length]);
-    html+=`<h3>Daily check</h3><p class="note">Expected = capacity × peak sun hours × performance ratio, with a band of ±${pctS(cfg.td)}. Cloudy and wet days are expected to sit low, so a flag is a prompt to look, not a verdict.</p>`;
+    html+=`<h3>Daily check</h3><p class="note"><b>Weather data period:</b> NASA POWER daily, available from 1984 to within about a week of today. Expected = capacity × peak sun hours × performance ratio, with a band of ±${pctS(cfg.td)}. Cloudy and wet days are expected to sit low, so a flag is a prompt to look, not a verdict.</p>`;
     html+='<div class="tw"><table><tr><th>Day</th><th>Actual kWh</th><th>Expected kWh</th><th>Low</th><th>High</th><th>Peak sun hours</th><th>Cloud %</th><th>Result</th></tr>'+
       rows.map(r=>r.status==='NO REF'?`<tr><td>${fmtD(r.d)}</td><td>${f1(r.A)}</td><td colspan="5"></td><td>${pill('NO REF')}</td></tr>`:`<tr><td>${fmtD(r.d)}</td><td>${f1(r.A)}</td><td>${f1(r.E)}</td><td>${f1(r.lo)}</td><td>${f1(r.hi)}</td><td>${f2(r.psh)}</td><td>${r.cloud!=null?Math.round(r.cloud):''}</td><td>${pill(r.status)}</td></tr>`).join('')+'</table></div><div class="cv"><canvas id="cD"></canvas></div>';
     R.dayRows=chk; R.lines.push('Daily check','day,actual_kwh,expected_kwh,low,high,peak_sun_hours,cloud_pct,result',...rows.map(r=>r.status==='NO REF'?`${r.d},${f2(r.A)},,,,,,NO REF`:`${r.d},${f2(r.A)},${f2(r.E)},${f2(r.lo)},${f2(r.hi)},${f2(r.psh)},${r.cloud!=null?Math.round(r.cloud):''},${r.status}`),'');
@@ -1294,7 +1317,7 @@ function recompute(){
     const sugg=sumE>0?sumA/sumE:null;
     stats.push(['Months checked',rows.length],['Months flagged',rows.filter(r=>r.status==='FLAG').length]);
     if(sugg)stats.push(['Measured device factor',sugg.toFixed(2)]);
-    html+=`<h3>Monthly check</h3><p class="note">Expected = capacity × Atlas kWh per kWp per day × days in month × device factor (${cfg.pf.toFixed(2)}), with a band of ±${pctS(cfg.tm)}. Where the same month a year earlier is in your data, the change from it is checked against ${pctS(cfg.th)}.</p>`;
+    html+=`<h3>Monthly check</h3><p class="note">Expected = capacity × Atlas kWh per kWp per day × days in month × device factor (${cfg.pf.toFixed(2)}), with a band of ±${pctS(cfg.tm)}. <b>Data period of the expected value:</b> ${covTxt(atlas)}. Where the same month a year earlier is in your data, the change from it is checked against ${pctS(cfg.th)}.</p>`;
     html+='<div class="tw"><table><tr><th>Month</th><th>Actual kWh</th><th>Expected kWh</th><th>Low</th><th>High</th><th>Difference</th><th>Result</th><th>Same month last year</th><th>Change</th><th>History</th></tr>'+
       rows.map(r=>`<tr><td>${MN[+r.m.slice(4)-1]} ${r.m.slice(0,4)}</td><td>${f1(r.A)}</td><td>${f1(r.E)}</td><td>${f1(r.lo)}</td><td>${f1(r.hi)}</td><td>${(r.diff*100).toFixed(1)}%</td><td>${pill(r.status)}</td><td>${r.prev!=null?f1(r.prev):''}</td><td>${r.hist!=null?(r.hist*100).toFixed(1)+'%':''}</td><td>${r.hs?pill(r.hs):''}</td></tr>`).join('')+'</table></div><div class="cv"><canvas id="cM"></canvas></div>';
     if(sugg)html+=`<p class="note">Over these months the device produced ${(sugg*100).toFixed(0)}% of the Atlas value. <button class="ghost" id="applyPf" style="padding:2px 10px">Use ${sugg.toFixed(2)} as the device factor</button></p>`;
@@ -1302,7 +1325,7 @@ function recompute(){
     /* forecast */
     const lastM=mk[mk.length-1]; let y=+lastM.slice(0,4),mo=+lastM.slice(4); const fr=[]; let tot=0;
     for(let i=0;i<12;i++){mo++; if(mo>12){mo=1;y++} const E=cfg.cap*atlas.vals[mo-1]*daysIn(y,mo)*cfg.pf; tot+=E; fr.push({m:MN[mo-1]+' '+y,E,lo:E*(1-cfg.tm),hi:E*(1+cfg.tm)})}
-    html+=`<h3>Expected next 12 months</h3><p class="note">A reference band built from the Atlas value and the device factor ${cfg.pf.toFixed(2)}. Individual months vary from year to year, especially in the monsoon.</p>`;
+    html+=`<h3>Expected next 12 months</h3><p class="note">A reference band built from the Atlas value and the device factor ${cfg.pf.toFixed(2)}. <b>Data period:</b> ${covTxt(atlas)}. It is an average, not a weather forecast. Individual months vary from year to year, especially in the monsoon.</p>`;
     html+='<div class="tw"><table><tr><th>Month</th><th>Expected kWh</th><th>Low</th><th>High</th></tr>'+fr.map(r=>`<tr><td>${r.m}</td><td>${f1(r.E)}</td><td>${f1(r.lo)}</td><td>${f1(r.hi)}</td></tr>`).join('')+`<tr><th>Twelve months</th><th>${f1(tot)}</th><th>${f1(tot*(1-cfg.tm))}</th><th>${f1(tot*(1+cfg.tm))}</th></tr></table></div>`;
     R.lines.push('Next 12 months','month,expected_kwh,low,high',...fr.map(r=>`${r.m},${f2(r.E)},${f2(r.lo)},${f2(r.hi)}`),`Twelve months,${f2(tot)},${f2(tot*(1-cfg.tm))},${f2(tot*(1+cfg.tm))}`);
   }else if(D.kind==='monthly'||!mk.length){
@@ -1313,6 +1336,7 @@ function recompute(){
   $('out').innerHTML=html;
   const head=['Generation data check'+($('name').value?' - '+$('name').value:''),`Location,${cfg.lat},${cfg.lon}`,`Capacity kWp,${cfg.cap}`,`Performance ratio,${cfg.pr}`,`Device factor,${cfg.pf}`,`Tolerances (curve/daily/monthly/history),${cfg.tc*100}%/${cfg.td*100}%/${cfg.tm*100}%/${cfg.th*100}%`,`Data,${D.kind}`+(S.example?' (example data, made up)':''),''];
   $('repText').value=head.concat(R.lines).join('\n');
+  S.dayStatus={}; S.flagDays=new Set(); for(const r of (R.dayRows||[]))S.dayStatus[r.d]=r.status; for(const r of (R.hourRows||[]))S.dayStatus[r.d]=r.status; for(const d in S.dayStatus)if(S.dayStatus[d]==='FLAG')S.flagDays.add(d);
   drawCharts(R,cfg); wire(R,cfg);
 }
 const fmtD=d=>d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8);
@@ -1505,6 +1529,118 @@ $('fcBtn').onclick=async()=>{
     o.textContent=t; m.textContent='';
   }catch(e){m.textContent='Could not get the forecast ('+(e&&e.message||'blocked')+').'}
 };
+
+/* ---------- Singapore weather (data.gov.sg) ---------- */
+const SG_FC={2023:'d_36358e7cc2878156cf1e152d5b468a89',2024:'d_0e3254694f5c7eaf77478e5fbd580f64'};
+const inSG=(lat,lon)=>lat>=1.15&&lat<=1.48&&lon>=103.6&&lon<=104.1;
+const kmBetween=(a,b,c,d)=>{const r=Math.PI/180,x=(c-a)*r,y=(d-b)*r*Math.cos((a+c)/2*r);return 6371*Math.sqrt(x*x+y*y)};
+function showSG(){
+  const ok=S.data&&S.data.kind!=='monthly'&&inSG(num('lat',NaN),num('lon',NaN));
+  $('sgcard').classList.toggle('hide',!ok);
+}
+async function jget(u){const c=new AbortController();const t=setTimeout(()=>c.abort(),30000);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}}
+async function rainOneDay(date,lat,lon,cache){
+  const base='https://api-open.data.gov.sg/v2/real-time/api/rainfall?date='+date;
+  const sums={},cnt={}, seen=new Set(); let tok=null,stations=cache.stations||null;
+  for(let page=0;page<24;page++){
+    const j=await jget(base+(tok?'&paginationToken='+encodeURIComponent(tok):'')); const d=j.data||{};
+    if(!stations&&d.stations){stations=d.stations;cache.stations=stations}
+    const rd=d.readings||[]; if(!rd.length)break;
+    for(const r of rd){ if(!r.timestamp||r.timestamp.slice(0,10)!==date||seen.has(r.timestamp))continue; seen.add(r.timestamp);
+      for(const x of r.data||[]){ if(x.value!=null){sums[x.stationId]=(sums[x.stationId]||0)+x.value;cnt[x.stationId]=(cnt[x.stationId]||0)+1} } }
+    tok=d.paginationToken; if(!tok)break;
+  }
+  if(!stations)throw new Error('no station list');
+  const ranked=stations.map(s=>({s,km:kmBetween(lat,lon,s.location.latitude,s.location.longitude)})).sort((a,b)=>a.km-b.km);
+  for(const c of ranked.slice(0,6)){ const n=cnt[c.s.id]||0; if(n>=144)return{mm:sums[c.s.id],station:c.s.name,km:c.km,cov:n/288} }
+  const c=ranked[0]; const n=cnt[c.s.id]||0; return{mm:n?sums[c.s.id]:null,station:c.s.name,km:c.km,cov:n/288,partial:true};
+}
+async function forecastDay(date){
+  const id=SG_FC[date.slice(0,4)]; if(!id)return{text:null,why:'no historical forecast dataset for '+date.slice(0,4)};
+  const u='https://data.gov.sg/api/action/datastore_search?resource_id='+id+'&limit=100&filters='+encodeURIComponent(JSON.stringify({date}));
+  const j=await jget(u); const recs=(j.result&&j.result.records)||[]; if(!recs.length)return{text:null,why:'no record for this day'};
+  const c={}; recs.forEach(r=>{if(r.forecast_text)c[r.forecast_text]=(c[r.forecast_text]||0)+1});
+  const top=Object.entries(c).sort((a,b)=>b[1]-a[1])[0]; const hi=recs.map(r=>+r.temperature_high).filter(x=>!isNaN(x)); const lo=recs.map(r=>+r.temperature_low).filter(x=>!isNaN(x));
+  return{text:top?top[0]:null,t:hi.length?Math.max(...hi)+' / '+Math.min(...lo):''};
+}
+$('sgBtn').onclick=async()=>{
+  const lat=num('lat',NaN),lon=num('lon',NaN),m=$('sgMsg'),o=$('sgOut'); if(!S.data)return;
+  const all=Object.keys(S.data.dayN||{}).filter(d=>S.data.dayN[d]>=(S.data.kind==='hourly'?20:1)).sort();
+  const flagged=all.filter(d=>S.flagDays&&S.flagDays.has(d));
+  let days=flagged.length?flagged:all, note=flagged.length?'Showing the flagged days.':'Showing the first days of the data.';
+  if(days.length>10){days=days.slice(0,10);note+=' Limited to 10 days to stay within the free service limits. Narrow the start and end dates to see others.'}
+  $('sgBtn').disabled=true; const cache={}; const rows=[];
+  for(let i=0;i<days.length;i++){
+    const d=days[i], iso=fmtD(d); m.textContent='Day '+(i+1)+' of '+days.length+'…';
+    let rain=null,fc=null,err=[];
+    try{rain=await rainOneDay(iso,lat,lon,cache)}catch(e){err.push('rainfall: '+(e&&e.message||'blocked'))}
+    try{fc=await forecastDay(iso)}catch(e){err.push('forecast: '+(e&&e.message||'blocked'))}
+    rows.push({d,rain,fc,err,st:(S.dayStatus||{})[d]||''});
+  }
+  $('sgBtn').disabled=false; m.textContent=note;
+  o.innerHTML='<div class="tw" style="margin-top:10px"><table><tr><th>Day</th><th>Check result</th><th>Rainfall mm</th><th>Station (km away)</th><th>Readings</th><th>Forecast text</th></tr>'+rows.map(r=>`<tr><td>${fmtD(r.d)}</td><td>${r.st?pill(r.st):''}</td><td>${r.rain&&r.rain.mm!=null?r.rain.mm.toFixed(1):''}</td><td>${r.rain?esc(r.rain.station)+' ('+r.rain.km.toFixed(1)+')':''}</td><td>${r.rain?Math.round(r.rain.cov*100)+'%'+(r.rain.partial?' low':''):''}</td><td style="text-align:left">${r.fc&&r.fc.text?esc(r.fc.text)+(r.fc.t?' ('+r.fc.t+' C)':''):(r.fc?esc(r.fc.why||''):'')}${r.err.length?' <span class="note">'+esc(r.err.join('; '))+'</span>':''}</td></tr>`).join('')+'</table></div><div class="note">Rainfall is the sum of 5-minute readings from the nearest station that has most of the day. A low readings figure means the station had gaps, so treat the total with care. A dry day with a low yield, or a very wet day with a high yield, is worth a closer look.</div>';
+};
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- Map and address ---------- */
+$('mapBtn').onclick=async()=>{
+  const lat=num('lat',NaN),lon=num('lon',NaN); if(isNaN(lat)||isNaN(lon)){$('mapMsg').textContent='Enter the latitude and longitude first.';return}
+  $('mapOut').classList.remove('hide'); $('mapMsg').textContent='';
+  const d=0.006; $('mapFrame').src=`https://www.openstreetmap.org/export/embed.html?bbox=${lon-d*1.6},${lat-d},${lon+d*1.6},${lat+d}&layer=mapnik&marker=${lat},${lon}`;
+  $('mapBig').href=`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`;
+  $('addr').textContent='Looking up the address…';
+  try{const j=await jget(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&lat=${lat}&lon=${lon}`); $('addr').textContent=j.display_name?'Estimated location: '+j.display_name:'No address found for this point.'}
+  catch(e){$('addr').textContent='The address lookup failed ('+(e&&e.message||'blocked')+'). The map still shows the pin.'}
+};
+['lat','lon'].forEach(id=>$(id).addEventListener('input',()=>{$('mapOut').classList.add('hide');$('mapFrame').removeAttribute('src')}));
+
+/* ---------- Your own Global Solar Atlas file ---------- */
+function loadScript(u,test){ if(test())return Promise.resolve(); return new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=u;sc.onload=res;sc.onerror=()=>rej(new Error('Could not load '+u.split('/').pop()));document.head.appendChild(sc)}) }
+async function readTifPoint(ab,lat,lon){
+  const tiff=await GeoTIFF.fromArrayBuffer(ab), img=await tiff.getImage(), bb=img.getBoundingBox(), w=img.getWidth(), h=img.getHeight();
+  const px=(bb[2]-bb[0])/w, py=(bb[3]-bb[1])/h; const c0=Math.floor((lon-bb[0])/px), r0=Math.floor((bb[3]-lat)/py);
+  if(c0<0||c0>=w||r0<0||r0>=h)return{outside:true};
+  const R=12, x0=Math.max(0,c0-R), y0=Math.max(0,r0-R), x1=Math.min(w,c0+R+1), y1=Math.min(h,r0+R+1);
+  const ras=await img.readRasters({window:[x0,y0,x1,y1],samples:[0]}), a=ras[0], ww=x1-x0, nd=img.getGDALNoData();
+  let best=null,bd=1e9;
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const v=a[(y-y0)*ww+(x-x0)]; if(v==null||isNaN(v)||v<=0||v===nd||v>20)continue; const d=(y-r0)**2+(x-c0)**2; if(d<bd){bd=d;best=v}}
+  return best==null?{none:true}:{v:best,km:Math.sqrt(bd)*py*111};
+}
+async function applyGsa(){
+  const src=S.gsaSrc; if(!src)return; const lat=num('lat',NaN),lon=num('lon',NaN),info=$('gsaInfo');
+  if(isNaN(lat)||isNaN(lon))return;
+  info.textContent='Reading your file…'; const vals=new Array(12).fill(null); let km=0;
+  try{
+    for(let m=1;m<=12;m++){
+      const ab=await src[m](); const r=await readTifPoint(ab,lat,lon);
+      if(r.outside){S.gsaVals=null;info.innerHTML='<div class="err">These coordinates are outside your file. The built-in values are used instead.</div>';recompute();return}
+      if(r.none){S.gsaVals=null;info.innerHTML='<div class="err">No valid value within about 25 cells of this point in your file. The built-in values are used instead.</div>';recompute();return}
+      vals[m-1]=+r.v.toFixed(2); km=Math.max(km,r.km);
+    }
+    S.gsaVals={vals,km}; info.textContent='Using your file. The value comes from a cell about '+km.toFixed(1)+' km from the point.'; recompute();
+  }catch(e){S.gsaVals=null;info.innerHTML='<div class="err">Could not read the file: '+esc(e&&e.message||e)+'</div>';recompute()}
+}
+$('gsaFile').onchange=async e=>{
+  const files=[...e.target.files]; const info=$('gsaInfo'); if(!files.length)return;
+  info.textContent='Opening the file…'; S.gsaSrc=null; S.gsaVals=null;
+  try{
+    await loadScript('https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js',()=>window.GeoTIFF);
+    const src={};
+    if(files.length===1&&/\.zip$/i.test(files[0].name)){
+      await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',()=>window.JSZip);
+      const z=await JSZip.loadAsync(files[0]);
+      z.forEach((p,f)=>{const m=p.match(/PVOUT_(\d\d)\.tif$/i); if(m&&!f.dir)src[+m[1]]=()=>f.async('arraybuffer')});
+    }else{
+      for(const f of files){const m=f.name.match(/PVOUT_(\d\d)\.tif+$/i); if(m)src[+m[1]]=()=>f.arrayBuffer()}
+    }
+    if(files.some(f=>/\.(asc|zip)$/i.test(f.name))&&!Object.keys(src).length&&/AAIGRID/i.test(files.map(f=>f.name).join(' '))){info.innerHTML='<div class="err">This looks like the AAIGRID (.asc) download. Please upload the <b>GeoTIFF</b> zip instead.</div>';return}
+    const miss=[]; for(let m=1;m<=12;m++)if(!src[m])miss.push(m);
+    if(miss.length){info.innerHTML='<div class="err">The monthly files PVOUT_01.tif to PVOUT_12.tif were not all found (missing: '+miss.join(', ')+'). Use the AvgDailyTotals GeoTIFF zip, which has them in a "monthly" folder.</div>';return}
+    S.gsaSrc=src; await applyGsa();
+  }catch(err){info.innerHTML='<div class="err">Could not open the file: '+esc(err&&err.message||err)+'</div>'}
+};
+let gsaTimer=null; ['lat','lon'].forEach(id=>$(id).addEventListener('input',()=>{if(S.gsaSrc){clearTimeout(gsaTimer);gsaTimer=setTimeout(applyGsa,700)}}));
+
 loadGrid();
 </script>
 </body>
